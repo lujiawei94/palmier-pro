@@ -52,6 +52,10 @@
 	<string>26.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>PalmierBeatAnalysisVersion</key>
+	<string>v3-cpu-peak-spacing</string>
+	<key>PalmierRequiresManagedUpdates</key>
+	<true/>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>

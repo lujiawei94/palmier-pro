@@ -1,6 +1,14 @@
 import AppKit
 import Sparkle
 
+enum ManagedUpdatePolicy {
+    private static let managedUpdatesKey = "PalmierRequiresManagedUpdates"
+
+    static func requiresValidatedInstall(infoDictionary: [String: Any]?) -> Bool {
+        infoDictionary?[managedUpdatesKey] as? Bool == true
+    }
+}
+
 @MainActor @Observable
 final class Updater: NSObject {
     static let shared = Updater()
@@ -97,6 +105,22 @@ final class Updater: NSObject {
 }
 
 extension Updater: SPUUpdaterDelegate {
+    func updater(
+        _ updater: SPUUpdater,
+        shouldProceedWithUpdate updateItem: SUAppcastItem,
+        updateCheck: SPUUpdateCheck
+    ) throws {
+        guard !ManagedUpdatePolicy.requiresValidatedInstall(infoDictionary: Bundle.main.infoDictionary) else {
+            throw NSError(
+                domain: "io.palmier.pro.managed-update",
+                code: 1,
+                userInfo: [
+                    NSLocalizedDescriptionKey: "This local Palmier build requires the validated update installer.",
+                ]
+            )
+        }
+    }
+
     @objc func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         markUpdateAvailable(item)
     }
