@@ -166,4 +166,26 @@ struct BeatDetectorTests {
 
         #expect(cached == nil)
     }
+
+    @Test func closeBeatPeaksCollapseToTheStrongerCandidate() {
+        var logits = [Float](repeating: -10, count: 30)
+        logits[10] = 1
+        logits[12] = 3
+        logits[20] = 2
+
+        let beats = BeatDetector.pickPeaks(logits)
+
+        #expect(beats == [0.24, 0.4])
+    }
+
+    @Test func downbeatsReplaceNearbyBeatsAndRemainCutAnchors() {
+        let analysis = BeatDetector.reconcile(
+            beats: [0.98, 1.42, 2.0],
+            downbeats: [1.02, 3.0]
+        )
+
+        #expect(analysis.beats == [1.02, 1.42, 2.0, 3.0])
+        #expect(analysis.downbeats == [1.02, 3.0])
+        #expect(analysis.downbeats.allSatisfy(analysis.beats.contains))
+    }
 }

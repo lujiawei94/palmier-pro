@@ -32,7 +32,8 @@ final class BeatDetector: @unchecked Sendable {
     // Frames discarded per chunk edge, matching Beat This border_size.
     private static let border = 6
     private static let strideFrames = chunkFrames - 2 * border
-    private static let analysisVersion = "v2-cpu-only"
+    private static let minimumPeakInterval = 0.1
+    private static let analysisVersion = "v3-cpu-peak-spacing"
 
     private let box: ModelBox
 
@@ -128,11 +129,14 @@ final class BeatDetector: @unchecked Sendable {
         let samples = try await Self.decodeAudio(from: mediaURL)
         guard !samples.isEmpty else { return BeatAnalysis(bpm: 0, beats: [], downbeats: []) }
         let (beatLogits, downbeatLogits) = try await box.predictLogits(samples: samples)
-        let beats = Self.pickPeaks(beatLogits)
-        return BeatAnalysis(
-            bpm: Self.estimateBPM(beats) ?? 0,
-            beats: beats,
+        let peaks = Self.reconcile(
+            beats: Self.pickPeaks(beatLogits),
             downbeats: Self.pickPeaks(downbeatLogits)
+        )
+        return BeatAnalysis(
+            bpm: Self.estimateBPM(peaks.beats) ?? 0,
+            beats: peaks.beats,
+            downbeats: peaks.downbeats
         )
     }
 
@@ -244,15 +248,37 @@ final class BeatDetector: @unchecked Sendable {
     // MARK: - Postprocess
 
     /// Picks times (in seconds) where sigmoid(logit) is a local max above 0.5.
-    private static func pickPeaks(_ logits: [Float], threshold: Float = 0.5) -> [Double] {
+    static func pickPeaks(_ logits: [Float], threshold: Float = 0.5) -> [Double] {
         guard logits.count > 2 else { return [] }
-        var times: [Double] = []
+        var candidates: [(frame: Int, logit: Float)] = []
         for i in 1..<(logits.count - 1) {
             let p = 1 / (1 + exp(-logits[i]))
             guard p >= threshold, logits[i] >= logits[i - 1], logits[i] > logits[i + 1] else { continue }
-            times.append(Double(i * hop) / sampleRate)
+            candidates.append((i, logits[i]))
         }
-        return times
+
+        let minimumFrames = Int(ceil(minimumPeakInterval * sampleRate / Double(hop)))
+        var peaks: [(frame: Int, logit: Float)] = []
+        for candidate in candidates {
+            guard let last = peaks.last, candidate.frame - last.frame < minimumFrames else {
+                peaks.append(candidate)
+                continue
+            }
+            if candidate.logit > last.logit {
+                peaks[peaks.count - 1] = candidate
+            }
+        }
+        return peaks.map { Double($0.frame * hop) / sampleRate }
+    }
+
+    static func reconcile(beats: [Double], downbeats: [Double]) -> (beats: [Double], downbeats: [Double]) {
+        var alignedBeats = beats
+        for downbeat in downbeats {
+            alignedBeats.removeAll { abs($0 - downbeat) < minimumPeakInterval }
+            alignedBeats.append(downbeat)
+        }
+        alignedBeats.sort()
+        return (alignedBeats, downbeats)
     }
 
     /// 60 / median inter-beat interval.
