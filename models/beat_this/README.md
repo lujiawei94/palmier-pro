@@ -33,9 +33,12 @@ Copy `build/BeatThis.mlmodelc` into `Sources/PalmierPro/Resources/Models/`.
 
 Longer audio is chunked with a 6-frame border discard and keep-first stitching;
 peak-picking is sigmoid ≥ 0.5 + local max (the model needs no DBN). Outputs are
-FP16 multiarrays — read as Float16. Inference is CPU-only because the Core ML
+FP16 multiarrays — read as Float16. Local maxima within 100 ms are collapsed to
+the stronger peak, and downbeats replace ordinary beats in that window so every
+downbeat is also an exact beat. Inference is CPU-only because the Core ML
 accelerator path is unreliable for representative music despite passing a sparse
-click fixture. See `Sources/PalmierPro/Audio/Beats/BeatDetector.swift`.
+click fixture. Cache version `v3-cpu-peak-spacing` owns this output contract. See
+`Sources/PalmierPro/Audio/Beats/BeatDetector.swift`.
 
 ## License
 
