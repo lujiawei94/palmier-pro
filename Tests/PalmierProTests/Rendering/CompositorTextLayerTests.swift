@@ -407,6 +407,41 @@ struct CompositorTextLayerTests {
                 "corner red should sit between stenciled and full: \(mid.tl) vs \(opaque.tl)/\(clear.tl)")
     }
 
+    @Test func expandingFootageFillCompletesTheFullFrameHandoff() async throws {
+        let renderSize = CGSize(width: 80, height: 45)
+        var text = textClip("HELLO")
+        var style = text.textStyle ?? TextStyle()
+        style.fontScale = 4
+        style.isBold = true
+        style.color = .init(r: 0, g: 0, b: 0, a: 1)
+        text.textStyle = style
+        text.setTextFillMode(.footage)
+        text.transform = Transform(width: 1, height: 1)
+        text.scaleTrack = KeyframeTrack(keyframes: [
+            Keyframe(frame: 0, value: AnimPair(a: 1, b: 1), interpolationOut: .hold),
+            Keyframe(frame: 10, value: AnimPair(a: 1, b: 1), interpolationOut: .linear),
+            Keyframe(frame: 30, value: AnimPair(a: 4, b: 4), interpolationOut: .linear),
+        ])
+        let background = CompositorFixtures.patternClip(id: "bg")
+        let originalTimeline = CompositorRenderTests.timelineWith(
+            Fixtures.videoTrack(clips: [background])
+        )
+        let revealTimeline = CompositorRenderTests.timelineWith(
+            Fixtures.videoTrack(clips: [text]),
+            Fixtures.videoTrack(clips: [background])
+        )
+
+        let start = try await CompositorRenderTests.render(revealTimeline, frame: 0, renderSize: renderSize)
+        let original = try await CompositorRenderTests.render(originalTimeline, frame: 30, renderSize: renderSize)
+        let revealed = try await CompositorRenderTests.render(revealTimeline, frame: 30, renderSize: renderSize)
+        let mismatchedPixels = zip(revealed.bytes, original.bytes).reduce(into: 0) { count, pair in
+            if pair.0 != pair.1 { count += 1 }
+        }
+
+        #expect(CompositorFixtures.isBlack(start.at(5, 5)), "the reveal should begin as a footage stencil")
+        #expect(mismatchedPixels == 0, "the enlarged glyph window must hand off to the full frame")
+    }
+
     private func renderFootageFill(
         opacity: Double,
         matteColor: TextStyle.RGBA = .init(r: 0, g: 0, b: 0, a: 1)
