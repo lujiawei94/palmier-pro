@@ -70,6 +70,16 @@ struct CompositorTextLayerTests {
         return bounds.isNull ? nil : bounds
     }
 
+    private func totalLuminance(_ frame: CompositorRenderTests.Frame) -> Int {
+        var total = 0
+        for offset in stride(from: 0, to: frame.bytes.count, by: 4) {
+            total += Int(frame.bytes[offset])
+            total += Int(frame.bytes[offset + 1])
+            total += Int(frame.bytes[offset + 2])
+        }
+        return total
+    }
+
     @Test func textCompositesOverVideo() async throws {
         let tl = CompositorRenderTests.timelineWith(
             Fixtures.videoTrack(clips: [textClip("HELLO")]),                       // track 0: top
@@ -440,6 +450,43 @@ struct CompositorTextLayerTests {
 
         #expect(CompositorFixtures.isBlack(start.at(5, 5)), "the reveal should begin as a footage stencil")
         #expect(mismatchedPixels == 0, "the enlarged glyph window must hand off to the full frame")
+    }
+
+    @Test func expandingFootageFillFadesTheWholeTitleInOverTheMatte() async throws {
+        let renderSize = CGSize(width: 80, height: 45)
+        var text = textClip("HELLO")
+        var style = text.textStyle ?? TextStyle()
+        style.fontScale = 4
+        style.isBold = true
+        style.color = .init(r: 0, g: 0, b: 0, a: 1)
+        text.textStyle = style
+        text.setTextFillMode(.footage)
+        text.transform = Transform(width: 1, height: 1)
+        text.opacityTrack = KeyframeTrack(keyframes: [
+            Keyframe(frame: 0, value: 0.12, interpolationOut: .linear),
+            Keyframe(frame: 8, value: 1, interpolationOut: .hold),
+            Keyframe(frame: 24, value: 1, interpolationOut: .linear),
+            Keyframe(frame: 30, value: 1, interpolationOut: .linear),
+        ])
+        text.scaleTrack = KeyframeTrack(keyframes: [
+            Keyframe(frame: 0, value: AnimPair(a: 1, b: 1), interpolationOut: .hold),
+            Keyframe(frame: 24, value: AnimPair(a: 1, b: 1), interpolationOut: .linear),
+            Keyframe(frame: 30, value: AnimPair(a: 4, b: 4), interpolationOut: .linear),
+        ])
+        let timeline = CompositorRenderTests.timelineWith(
+            Fixtures.videoTrack(clips: [text]),
+            Fixtures.videoTrack(clips: [CompositorFixtures.patternClip(id: "bg")])
+        )
+
+        let dim = try await CompositorRenderTests.render(timeline, frame: 0, renderSize: renderSize)
+        let readable = try await CompositorRenderTests.render(timeline, frame: 8, renderSize: renderSize)
+        let dimLuminance = totalLuminance(dim)
+        let readableLuminance = totalLuminance(readable)
+
+        #expect(CompositorFixtures.isBlack(dim.at(5, 5)), "the dim title must sit over the matte")
+        #expect(CompositorFixtures.isBlack(readable.at(5, 5)), "the readable title must retain the matte")
+        #expect(dimLuminance > 0, "the complete title should already be faintly visible")
+        #expect(readableLuminance > dimLuminance, "the complete title should brighten before expansion")
     }
 
     private func renderFootageFill(

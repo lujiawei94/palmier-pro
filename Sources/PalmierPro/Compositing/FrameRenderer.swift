@@ -47,9 +47,8 @@ enum FrameRenderer {
             if case .text = layer.source, layer.clip.textFillMode == .footage {
                 let opacity = min(1.0, max(0.0, layer.clip.opacityAt(frame: frame)))
                 let reveal = expandingFootageRevealProgress(layer.clip, frame: frame)
-                let stencilOpacity = opacity * (1 - reveal)
-                if stencilOpacity > 0,
-                   let mask = textStencilMask(layer, frame: frame, renderSize: renderSize) {
+                if reveal == 1 { continue }
+                if let mask = textStencilMask(layer, frame: frame, renderSize: renderSize) {
                     let original = accum
                     let color = (layer.clip.textStyle ?? TextStyle()).color
                     let matte = CIImage(color: CIColor(
@@ -70,14 +69,11 @@ enum FrameRenderer {
                         frame: frame,
                         renderSize: renderSize
                     )
-                    if stencilOpacity < 1 {
-                        let f = CIFilter(name: "CIDissolveTransition")
-                        f?.setValue(original, forKey: kCIInputImageKey)
-                        f?.setValue(stenciled, forKey: "inputTargetImage")
-                        f?.setValue(stencilOpacity, forKey: "inputTime")
-                        accum = (f?.outputImage ?? stenciled).cropped(to: original.extent)
+                    if let reveal {
+                        let introduced = dissolve(matte, to: stenciled, progress: opacity)
+                        accum = dissolve(introduced, to: original, progress: reveal)
                     } else {
-                        accum = stenciled
+                        accum = dissolve(original, to: stenciled, progress: opacity)
                     }
                 }
                 continue
@@ -119,7 +115,7 @@ enum FrameRenderer {
     /// A large, uniformly expanding footage stencil is a reveal transition: it starts as
     /// text and hands off to the unobscured frame at its final keyframe. Ordinary footage
     /// text and modest scale animation retain the normal stencil behavior.
-    private static func expandingFootageRevealProgress(_ clip: Clip, frame: Int) -> Double {
+    private static func expandingFootageRevealProgress(_ clip: Clip, frame: Int) -> Double? {
         guard let keyframes = clip.scaleTrack?.keyframes,
               keyframes.count >= 2,
               let first = keyframes.first,
@@ -127,22 +123,32 @@ enum FrameRenderer {
               first.value.a.isFinite, first.value.a > 0,
               first.value.b.isFinite, first.value.b > 0,
               last.value.a.isFinite, last.value.b.isFinite else {
-            return 0
+            return nil
         }
         let growthX = last.value.a / first.value.a
         let growthY = last.value.b / first.value.b
-        guard min(growthX, growthY) >= 4 else { return 0 }
+        guard min(growthX, growthY) >= 4 else { return nil }
 
         let unchangedTolerance = 0.001
         let expansionStart = keyframes.dropLast().last(where: { keyframe in
             abs(keyframe.value.a / first.value.a - 1) <= unchangedTolerance
                 && abs(keyframe.value.b / first.value.b - 1) <= unchangedTolerance
         })?.frame ?? first.frame
-        guard last.frame > expansionStart else { return 0 }
+        guard last.frame > expansionStart else { return nil }
 
         let offset = frame - clip.startFrame
         let linear = Double(offset - expansionStart) / Double(last.frame - expansionStart)
         return smoothstep(min(1, max(0, linear)))
+    }
+
+    private static func dissolve(_ source: CIImage, to target: CIImage, progress: Double) -> CIImage {
+        guard progress > 0 else { return source }
+        guard progress < 1 else { return target }
+        let filter = CIFilter(name: "CIDissolveTransition")
+        filter?.setValue(source, forKey: kCIInputImageKey)
+        filter?.setValue(target, forKey: "inputTargetImage")
+        filter?.setValue(progress, forKey: "inputTime")
+        return (filter?.outputImage ?? target).cropped(to: source.extent)
     }
 
     private static func textStencilMask(
