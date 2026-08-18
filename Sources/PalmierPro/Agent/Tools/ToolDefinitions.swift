@@ -609,7 +609,13 @@ enum ToolDefinitions {
                     "keyframes": [
                         "type": "array",
                         "description": "Replacement keyframe rows. Empty array clears the track. Row shape depends on property — see tool description.",
-                        "items": ["type": "array"],
+                        "items": [
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 6,
+                            "prefixItems": [["type": "integer"]],
+                            "items": ["type": ["number", "string"]],
+                        ],
                     ],
                 ],
                 required: ["clipId", "property", "keyframes"]
