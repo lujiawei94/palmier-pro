@@ -30,7 +30,7 @@ struct MCPTextFillModeTests {
         do {
             _ = try await client.connect(transport: transports.client)
             let (tools, _) = try await client.listTools()
-            let expectedModes = ["color", "footage", "inverted"]
+            let expectedModes = ["color", "footage", "footageReveal", "inverted"]
             let updateText = try #require(tools.first { $0.name == "update_text" })
             let updateProperties = try #require(
                 updateText.inputSchema.objectValue?["properties"]?.objectValue
@@ -51,6 +51,10 @@ struct MCPTextFillModeTests {
                 entryProperties["fillMode"]?.objectValue?["enum"]?.arrayValue
             )
             #expect(addModes.compactMap(\.stringValue) == expectedModes)
+            let addCapabilities = try #require(
+                addTexts.inputSchema.objectValue?["x-palmier-capabilities"]?.arrayValue
+            )
+            #expect(addCapabilities == [.string("footage-title-handoff-v1")])
 
             let add = try await client.callTool(name: "add_texts", arguments: [
                 "entries": .array([.object([
@@ -67,6 +71,23 @@ struct MCPTextFillModeTests {
                 }
             )
             #expect(added.textFillMode == .inverted)
+            #expect((try await client.callTool(name: "undo")).isError != true)
+
+            let addReveal = try await client.callTool(name: "add_texts", arguments: [
+                "entries": .array([.object([
+                    "startFrame": .int(0),
+                    "endFrame": .int(60),
+                    "content": .string("Reveal me"),
+                    "fillMode": .string("footageReveal"),
+                ])]),
+            ])
+            #expect(addReveal.isError != true)
+            let addedReveal = try #require(
+                harness.editor.timeline.tracks.flatMap(\.clips).first {
+                    $0.textContent == "Reveal me"
+                }
+            )
+            #expect(addedReveal.textFillMode == .footageReveal)
             #expect((try await client.callTool(name: "undo")).isError != true)
             #expect(harness.editor.clipFor(id: added.id) == nil)
 
@@ -86,6 +107,16 @@ struct MCPTextFillModeTests {
             )
             #expect(addedFootage.textFillMode == .footage)
             #expect(addedFootage.textStyle?.color == TextFillMode.defaultFootageMatteColor)
+            #expect((try await client.callTool(name: "undo")).isError != true)
+
+            let revealUpdate = try await client.callTool(name: "update_text", arguments: [
+                "clipIds": .array([.string(original.id)]),
+                "fillMode": .string("footageReveal"),
+            ])
+            #expect(revealUpdate.isError != true)
+            #expect(harness.editor.clipFor(id: original.id)?.textFillMode == .footageReveal)
+            let revealReadback = try await timelineClip(client: client, clipId: original.id)
+            #expect(revealReadback["textFillMode"] as? String == "footageReveal")
             #expect((try await client.callTool(name: "undo")).isError != true)
 
             let addColoredFootage = try await client.callTool(name: "add_texts", arguments: [

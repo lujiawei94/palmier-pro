@@ -481,7 +481,7 @@ extension ToolExecutor {
             if let stylePatch {
                 Self.applyTextStylePatch(stylePatch, to: &style)
             }
-            if fillMode == .footage, stylePatch?.color == nil {
+            if fillMode?.usesFootage == true, stylePatch?.color == nil {
                 style.color = TextFillMode.defaultFootageMatteColor
             }
 

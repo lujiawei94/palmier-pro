@@ -407,6 +407,53 @@ struct CompositorTextLayerTests {
                 "corner red should sit between stenciled and full: \(mid.tl) vs \(opaque.tl)/\(clear.tl)")
     }
 
+    @Test func ordinaryFootageNeverHandsOffAtLargeScale() async throws {
+        let (original, rendered) = try await renderFootageHandoff(mode: .footage, frame: 30)
+        #expect(rendered.bytes != original.bytes)
+    }
+
+    @Test func footageRevealHandsOffAtItsFinalScaleKeyframe() async throws {
+        let (beforeOriginal, before) = try await renderFootageHandoff(mode: .footageReveal, frame: 10)
+        let (finalOriginal, final) = try await renderFootageHandoff(mode: .footageReveal, frame: 30)
+        #expect(before.bytes != beforeOriginal.bytes)
+        #expect(final.bytes == finalOriginal.bytes)
+    }
+
+    private func renderFootageHandoff(
+        mode: TextFillMode,
+        frame: Int
+    ) async throws -> (CompositorRenderTests.Frame, CompositorRenderTests.Frame) {
+        let renderSize = CGSize(width: 80, height: 45)
+        var text = textClip("HELLO")
+        var style = text.textStyle ?? TextStyle()
+        style.fontScale = 4
+        style.isBold = true
+        style.color = .init(r: 0, g: 0, b: 0, a: 1)
+        text.textStyle = style
+        text.setTextFillMode(mode)
+        text.transform = Transform(width: 1, height: 1)
+        text.scaleTrack = KeyframeTrack(keyframes: [
+            Keyframe(frame: 0, value: AnimPair(a: 1, b: 1), interpolationOut: .hold),
+            Keyframe(frame: 10, value: AnimPair(a: 1, b: 1), interpolationOut: .linear),
+            Keyframe(frame: 30, value: AnimPair(a: 4, b: 4), interpolationOut: .linear),
+        ])
+        let background = CompositorFixtures.patternClip(id: "handoff-bg")
+        let originalTimeline = CompositorRenderTests.timelineWith(
+            Fixtures.videoTrack(clips: [background])
+        )
+        let revealTimeline = CompositorRenderTests.timelineWith(
+            Fixtures.videoTrack(clips: [text]),
+            Fixtures.videoTrack(clips: [background])
+        )
+        let original = try await CompositorRenderTests.render(
+            originalTimeline, frame: frame, renderSize: renderSize
+        )
+        let rendered = try await CompositorRenderTests.render(
+            revealTimeline, frame: frame, renderSize: renderSize
+        )
+        return (original, rendered)
+    }
+
     private func renderFootageFill(
         opacity: Double,
         matteColor: TextStyle.RGBA = .init(r: 0, g: 0, b: 0, a: 1)

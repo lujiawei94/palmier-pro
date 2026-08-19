@@ -16,7 +16,7 @@ struct TextTab: View {
 
     private var styleDefaults: TextStyle {
         var defaults = Self.defaults
-        if fillMode == .footage {
+        if fillMode?.usesFootage == true {
             defaults.color = TextFillMode.defaultFootageMatteColor
         }
         return defaults

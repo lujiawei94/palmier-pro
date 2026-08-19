@@ -44,9 +44,12 @@ enum FrameRenderer {
         for layer in layers {
             if gateByClipRange, !layer.clip.contains(timelineFrame: frame) { continue }
 
-            if case .text = layer.source, layer.clip.textFillMode == .footage {
+            if case .text = layer.source, layer.clip.textFillMode?.usesFootage == true {
                 let opacity = min(1.0, max(0.0, layer.clip.opacityAt(frame: frame)))
-                if opacity > 0, let mask = textStencilMask(layer, frame: frame, renderSize: renderSize) {
+                let reveal = footageRevealProgress(layer.clip, frame: frame)
+                if reveal == 1 { continue }
+                if (opacity > 0 || reveal != nil),
+                   let mask = textStencilMask(layer, frame: frame, renderSize: renderSize) {
                     let original = accum
                     let color = (layer.clip.textStyle ?? TextStyle()).color
                     let matte = CIImage(color: CIColor(
@@ -67,14 +70,11 @@ enum FrameRenderer {
                         frame: frame,
                         renderSize: renderSize
                     )
-                    if opacity < 1 {
-                        let f = CIFilter(name: "CIDissolveTransition")
-                        f?.setValue(original, forKey: kCIInputImageKey)
-                        f?.setValue(stenciled, forKey: "inputTargetImage")
-                        f?.setValue(opacity, forKey: "inputTime")
-                        accum = (f?.outputImage ?? stenciled).cropped(to: original.extent)
+                    if let reveal {
+                        let introduced = dissolve(matte, to: stenciled, progress: opacity)
+                        accum = dissolve(introduced, to: original, progress: reveal)
                     } else {
-                        accum = stenciled
+                        accum = dissolve(original, to: stenciled, progress: opacity)
                     }
                 }
                 continue
@@ -111,6 +111,36 @@ enum FrameRenderer {
             }
         }
         return accum
+    }
+
+    private static func footageRevealProgress(_ clip: Clip, frame: Int) -> Double? {
+        guard clip.textFillMode == .footageReveal,
+              let keyframes = clip.scaleTrack?.keyframes,
+              keyframes.count >= 2 else {
+            return nil
+        }
+        let penultimate = keyframes[keyframes.count - 2]
+        let final = keyframes[keyframes.count - 1]
+        guard penultimate.value.a.isFinite, penultimate.value.a > 0,
+              penultimate.value.b.isFinite, penultimate.value.b > 0,
+              final.value.a.isFinite, final.value.a > 0,
+              final.value.b.isFinite, final.value.b > 0,
+              final.frame > penultimate.frame else {
+            return nil
+        }
+        let offset = frame - clip.startFrame
+        let linear = Double(offset - penultimate.frame) / Double(final.frame - penultimate.frame)
+        return smoothstep(min(1, max(0, linear)))
+    }
+
+    private static func dissolve(_ source: CIImage, to target: CIImage, progress: Double) -> CIImage {
+        guard progress > 0 else { return source }
+        guard progress < 1 else { return target }
+        let filter = CIFilter(name: "CIDissolveTransition")
+        filter?.setValue(source, forKey: kCIInputImageKey)
+        filter?.setValue(target, forKey: "inputTargetImage")
+        filter?.setValue(progress, forKey: "inputTime")
+        return (filter?.outputImage ?? target).cropped(to: source.extent)
     }
 
     private static func textStencilMask(
