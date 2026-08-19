@@ -32,6 +32,7 @@ final class BeatDetector: @unchecked Sendable {
     // Frames discarded per chunk edge, matching Beat This border_size.
     private static let border = 6
     private static let strideFrames = chunkFrames - 2 * border
+    private static let analysisVersion = "v2-cpu-only"
 
     private let box: ModelBox
 
@@ -81,7 +82,7 @@ final class BeatDetector: @unchecked Sendable {
     }
 
     private static func analysisURL(mediaRef: String, fileTag: String) -> URL {
-        cache.directory.appendingPathComponent("\(mediaRef)_\(fileTag)_beats.json")
+        cache.directory.appendingPathComponent("\(mediaRef)_\(fileTag)_\(analysisVersion)_beats.json")
     }
 
     private static func removeStaleCaches(for mediaRef: String, keeping keep: URL) {
@@ -92,7 +93,7 @@ final class BeatDetector: @unchecked Sendable {
         }
     }
 
-    init(computeUnits: MLComputeUnits = .all) throws {
+    init(computeUnits: MLComputeUnits = .cpuOnly) throws {
         guard let url = Self.modelURL() else {
             throw DetectError.modelMissing
         }

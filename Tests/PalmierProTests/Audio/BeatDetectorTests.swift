@@ -40,6 +40,69 @@ struct BeatDetectorTests {
         return url
     }
 
+    private static func writeGrooveTrack(duration: Double, bpm: Double = 110) throws -> URL {
+        let sr = 22050.0
+        let n = Int(duration * sr)
+        var x = [Float](repeating: 0, count: n)
+        let beat = 60.0 / bpm
+        var noiseState: UInt64 = 42
+
+        func noise() -> Float {
+            noiseState = noiseState &* 6364136223846793005 &+ 1442695040888963407
+            return Float(Double(noiseState >> 11) / Double(1 << 53) * 2 - 1)
+        }
+
+        func add(_ start: Double, count: Int, sample: (Int) -> Float) {
+            let offset = Int(start * sr)
+            guard offset < n else { return }
+            for i in 0..<min(count, n - offset) {
+                x[offset + i] += sample(i)
+            }
+        }
+
+        var t = 0.0
+        var index = 0
+        while t < duration {
+            add(t, count: Int(0.22 * sr)) { i in
+                let seconds = Double(i) / sr
+                let frequency = 70 - 35 * seconds / 0.22
+                return Float(sin(2 * .pi * frequency * seconds) * exp(-seconds * 18) * 0.9)
+            }
+            if index % 4 == 1 || index % 4 == 3 {
+                add(t, count: Int(0.16 * sr)) { i in
+                    let seconds = Double(i) / sr
+                    return noise() * Float(exp(-seconds * 25) * 0.32)
+                }
+            }
+            for offset in [0.0, beat / 2] {
+                add(t + offset, count: Int(0.045 * sr)) { i in
+                    let seconds = Double(i) / sr
+                    return noise() * Float(exp(-seconds * 70) * 0.10)
+                }
+            }
+            let bassFrequency = [55.0, 65.4, 73.4, 65.4][index % 4]
+            add(t, count: Int(beat * 0.9 * sr)) { i in
+                let seconds = Double(i) / sr
+                let attack = min(1, seconds * 30)
+                return Float(sin(2 * .pi * bassFrequency * seconds) * attack * exp(-seconds * 2.2) * 0.16)
+            }
+            t += beat
+            index += 1
+        }
+
+        let peak = x.map(abs).max() ?? 1
+        x = x.map { $0 / peak * 0.9 }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("beat-groove-test-\(UUID().uuidString).wav")
+        let format = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1)!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
+        buffer.frameLength = AVAudioFrameCount(n)
+        x.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: n) }
+        try file.write(from: buffer)
+        return url
+    }
+
     @Test func clickTrackBeatsAndBPM() async throws {
         let url = try Self.writeClickTrack(duration: 8)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -72,5 +135,16 @@ struct BeatDetectorTests {
         #expect(result.beats.count >= 66)
         let seam = result.beats.filter { $0 > 28.9 && $0 < 31.1 }
         #expect(seam.count >= 3, "beats missing around chunk seam: \(seam)")
+    }
+
+    @Test func realisticGrooveUsesCorrectDefaultComputePath() async throws {
+        let url = try Self.writeGrooveTrack(duration: 20)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let detector = try BeatDetector()
+        let result = try await detector.detect(in: url)
+
+        #expect(result.beats.count >= 34 && result.beats.count <= 40)
+        #expect(abs(result.bpm - 110) < 3)
     }
 }

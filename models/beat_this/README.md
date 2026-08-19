@@ -33,7 +33,9 @@ Copy `build/BeatThis.mlmodelc` into `Sources/PalmierPro/Resources/Models/`.
 
 Longer audio is chunked with a 6-frame border discard and keep-first stitching;
 peak-picking is sigmoid ≥ 0.5 + local max (the model needs no DBN). Outputs are
-FP16 multiarrays — read as Float16. See `Sources/PalmierPro/Audio/Beats/BeatDetector.swift`.
+FP16 multiarrays — read as Float16. Inference is CPU-only because the Core ML
+GPU path corrupts logits for representative music despite passing a sparse click
+fixture. See `Sources/PalmierPro/Audio/Beats/BeatDetector.swift`.
 
 ## License
 
