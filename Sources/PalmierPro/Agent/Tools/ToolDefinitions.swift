@@ -838,7 +838,8 @@ enum ToolDefinitions {
                     "startSeconds": ["type": "number", "description": "Optional. Return only beats at or after this source-media second. The whole file is analyzed once and cached; windowing trims the response, not the work."],
                     "endSeconds": ["type": "number", "description": "Optional. Return only beats at or before this source-media second."],
                 ],
-                required: ["mediaRef"]
+                required: ["mediaRef"],
+                capabilities: ["normalized-beat-grid-v1"]
             )
         ),
         AgentTool(

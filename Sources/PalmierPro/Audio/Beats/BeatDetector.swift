@@ -17,6 +17,8 @@ struct BeatAnalysisCacheEntry: Sendable {
 
 /// Detects beats and downbeats on-device using the bundled Beat This Core ML model.
 final class BeatDetector: @unchecked Sendable {
+    static let cacheContract = "v4-cpu-normalized-grid"
+
     enum DetectError: Error {
         case modelMissing
         case noAudioTrack(String)
@@ -73,7 +75,10 @@ final class BeatDetector: @unchecked Sendable {
         guard let data = try? Data(contentsOf: analysisURL(mediaRef: mediaRef, fileTag: fileTag)),
               let analysis = try? JSONDecoder().decode(BeatAnalysis.self, from: data) else { return nil }
         guard !Task.isCancelled else { return nil }
-        return BeatAnalysisCacheEntry(analysis: analysis, fileTag: fileTag)
+        return BeatAnalysisCacheEntry(
+            analysis: normalizedAnalysis(beats: analysis.beats, downbeats: analysis.downbeats),
+            fileTag: fileTag
+        )
     }
 
     private static func analysisURL(for sourceURL: URL, mediaRef: String) -> URL {
@@ -81,7 +86,7 @@ final class BeatDetector: @unchecked Sendable {
     }
 
     private static func analysisURL(mediaRef: String, fileTag: String) -> URL {
-        cache.directory.appendingPathComponent("\(mediaRef)_\(fileTag)_beats.json")
+        cache.directory.appendingPathComponent("\(mediaRef)_\(fileTag)_beats_\(cacheContract).json")
     }
 
     private static func removeStaleCaches(for mediaRef: String, keeping keep: URL) {
@@ -92,7 +97,7 @@ final class BeatDetector: @unchecked Sendable {
         }
     }
 
-    init(computeUnits: MLComputeUnits = .all) throws {
+    init(computeUnits: MLComputeUnits = .cpuOnly) throws {
         guard let url = Self.modelURL() else {
             throw DetectError.modelMissing
         }
@@ -127,10 +132,8 @@ final class BeatDetector: @unchecked Sendable {
         let samples = try await Self.decodeAudio(from: mediaURL)
         guard !samples.isEmpty else { return BeatAnalysis(bpm: 0, beats: [], downbeats: []) }
         let (beatLogits, downbeatLogits) = try await box.predictLogits(samples: samples)
-        let beats = Self.pickPeaks(beatLogits)
-        return BeatAnalysis(
-            bpm: Self.estimateBPM(beats) ?? 0,
-            beats: beats,
+        return Self.normalizedAnalysis(
+            beats: Self.pickPeaks(beatLogits),
             downbeats: Self.pickPeaks(downbeatLogits)
         )
     }
@@ -241,6 +244,47 @@ final class BeatDetector: @unchecked Sendable {
     }
 
     // MARK: - Postprocess
+
+    static func normalizedAnalysis(beats rawBeats: [Double], downbeats rawDownbeats: [Double]) -> BeatAnalysis {
+        let minimumSpacing = 0.1
+        let tolerance = 1e-9
+        var beats = spacedFiniteTimes(rawBeats, minimumSpacing: minimumSpacing, tolerance: tolerance)
+        var downbeats: [Double] = []
+
+        for candidate in rawDownbeats.filter({ $0.isFinite && $0 >= 0 }).sorted() {
+            if let nearest = beats.min(by: { abs($0 - candidate) < abs($1 - candidate) }),
+               abs(nearest - candidate) <= minimumSpacing + tolerance {
+                downbeats.append(nearest)
+            } else {
+                beats.append(candidate)
+                beats.sort()
+                downbeats.append(candidate)
+            }
+        }
+
+        downbeats = Array(Set(downbeats)).sorted()
+        return BeatAnalysis(
+            bpm: estimateBPM(beats) ?? 0,
+            beats: beats,
+            downbeats: downbeats
+        )
+    }
+
+    private static func spacedFiniteTimes(
+        _ times: [Double],
+        minimumSpacing: Double,
+        tolerance: Double
+    ) -> [Double] {
+        times.filter { $0.isFinite && $0 >= 0 }.sorted().reduce(into: []) { result, time in
+            guard let previous = result.last else {
+                result.append(time)
+                return
+            }
+            if time - previous >= minimumSpacing - tolerance {
+                result.append(time)
+            }
+        }
+    }
 
     /// Picks times (in seconds) where sigmoid(logit) is a local max above 0.5.
     private static func pickPeaks(_ logits: [Float], threshold: Float = 0.5) -> [Double] {

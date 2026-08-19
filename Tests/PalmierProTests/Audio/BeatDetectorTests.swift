@@ -5,6 +5,28 @@ import Testing
 // Serialized: concurrent Core ML model loads segfault on virtualized CI runners.
 @Suite(.serialized)
 struct BeatDetectorTests {
+    @Test func normalizesBeatGridAndReconcilesDownbeats() throws {
+        let analysis = BeatDetector.normalizedAnalysis(
+            beats: [1.05, 1.0, 0.9, .nan, -.infinity, -0.2, 2.0],
+            downbeats: [1.02, 3.5, .infinity]
+        )
+
+        #expect(analysis.beats == [0.9, 1.0, 2.0, 3.5])
+        #expect(analysis.downbeats == [1.0, 3.5])
+        #expect(analysis.bpm > 0)
+        for pair in zip(analysis.beats, analysis.beats.dropFirst()) {
+            #expect(pair.1 - pair.0 >= 0.1 - 1e-9)
+        }
+        #expect(analysis.downbeats.allSatisfy(analysis.beats.contains))
+    }
+
+    @Test func publishesNormalizedGridCapabilityAndCacheContract() throws {
+        #expect(BeatDetector.cacheContract == "v4-cpu-normalized-grid")
+        let tool = try #require(ToolDefinitions.all.first { $0.name == .detectBeats })
+        let capabilities = try #require(tool.inputSchema["x-palmier-capabilities"] as? [String])
+        #expect(capabilities == ["normalized-beat-grid-v1"])
+    }
+
     /// 120 BPM click track, accented downbeats every 4 beats — same signal the
     /// Python conversion was validated against.
     private static func writeClickTrack(duration: Double, bpm: Double = 120) throws -> URL {
