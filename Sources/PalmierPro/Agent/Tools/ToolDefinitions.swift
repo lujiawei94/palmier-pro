@@ -610,10 +610,17 @@ enum ToolDefinitions {
                     "keyframes": [
                         "type": "array",
                         "description": "Replacement keyframe rows. Empty array clears the track. Row shape depends on property — see tool description.",
-                        "items": ["type": "array"],
+                        "items": [
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 6,
+                            "prefixItems": [["type": "integer"]],
+                            "items": ["type": ["number", "string"]],
+                        ],
                     ],
                 ],
-                required: ["clipId", "property", "keyframes"]
+                required: ["clipId", "property", "keyframes"],
+                capabilities: ["numeric-keyframe-rows-v1"]
             )
         ),
         AgentTool(
@@ -1363,7 +1370,8 @@ enum ToolDefinitions {
 
     private static func objectSchema(
         properties: [String: [String: Any]] = [:],
-        required: [String] = []
+        required: [String] = [],
+        capabilities: [String] = []
     ) -> [String: Any] {
         var dict: [String: Any] = ["type": "object"]
         if !properties.isEmpty {
@@ -1371,6 +1379,9 @@ enum ToolDefinitions {
         }
         if !required.isEmpty {
             dict["required"] = required
+        }
+        if !capabilities.isEmpty {
+            dict["x-palmier-capabilities"] = capabilities
         }
         return dict
     }

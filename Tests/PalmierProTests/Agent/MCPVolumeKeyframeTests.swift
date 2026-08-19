@@ -43,6 +43,18 @@ struct MCPVolumeKeyframeTests {
             #expect(propertyValues.contains(.string("volumeDb")))
             #expect(propertyValues.contains(.string("blur")))
             #expect(!propertyValues.contains(.string("volume")))
+            let keyframes = try #require(keyframeProperties["keyframes"]?.objectValue)
+            let row = try #require(keyframes["items"]?.objectValue)
+            #expect(row["minItems"] == .int(2))
+            #expect(row["maxItems"] == .int(6))
+            let prefix = try #require(row["prefixItems"]?.arrayValue)
+            #expect(prefix.first?.objectValue?["type"] == .string("integer"))
+            let rowTypes = try #require(row["items"]?.objectValue?["type"]?.arrayValue)
+            #expect(rowTypes == [.string("number"), .string("string")])
+            let capabilities = try #require(
+                tool.inputSchema.objectValue?["x-palmier-capabilities"]?.arrayValue
+            )
+            #expect(capabilities == [.string("numeric-keyframe-rows-v1")])
 
             let clipTool = try #require(tools.first { $0.name == "set_clip_properties" })
             let clipProperties = try #require(clipTool.inputSchema.objectValue?["properties"]?.objectValue)
