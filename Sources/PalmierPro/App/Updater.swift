@@ -1,6 +1,13 @@
 import AppKit
 import Sparkle
 
+enum ManagedUpdatePolicy {
+    static let forkBuildIdentity = "wood-video"
+    static let requiresValidatedInstall = true
+    static let allowsSparkleInstallation = false
+    static let errorDomain = "io.palmier.pro.managed-update"
+}
+
 @MainActor @Observable
 final class Updater: NSObject {
     static let shared = Updater()
@@ -14,7 +21,8 @@ final class Updater: NSObject {
 
     private override init() {
         super.init()
-        guard Bundle.main.bundleURL.pathExtension == "app",
+        guard ManagedUpdatePolicy.allowsSparkleInstallation,
+              Bundle.main.bundleURL.pathExtension == "app",
               Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
         else { return }
         let controller = SPUStandardUpdaterController(
@@ -97,6 +105,24 @@ final class Updater: NSObject {
 }
 
 extension Updater: SPUUpdaterDelegate {
+    func updater(
+        _ updater: SPUUpdater,
+        shouldProceedWithUpdate updateItem: SUAppcastItem,
+        updateCheck: SPUUpdateCheck
+    ) throws {
+        guard ManagedUpdatePolicy.allowsSparkleInstallation else {
+            throw NSError(
+                domain: ManagedUpdatePolicy.errorDomain,
+                code: 1,
+                userInfo: [
+                    NSLocalizedDescriptionKey: L10n.string(
+                        "This Palmier fork requires the validated local installer."
+                    ),
+                ]
+            )
+        }
+    }
+
     @objc func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         markUpdateAvailable(item)
     }
