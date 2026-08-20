@@ -40,6 +40,11 @@
 
 ---
 
+> **Fork note:** this repository is the `lujiawei94/palmier-pro` woodworking-video
+> integration fork. The download badge above still points to Palmier's official release;
+> fork builds are local, managed builds and must use the validated installer described in
+> [Fork maintenance](docs/ForkMaintenance.md).
+
 Palmier Pro is an open source video editor for Mac. You and your agent can generate and edit videos together inside the timeline.
 
 ### Swift-native video editor

@@ -12,6 +12,14 @@ swift test
 
 Use `swift build --traits BundledSpeech` for changes that touch MLX, speech analysis, transcription, or bundled speech resources.
 
+## Fork release boundary
+
+- `origin` is the maintained `lujiawei94/palmier-pro` fork; `upstream` is Palmier's official repository. Never push fork commits to `upstream`.
+- Stable fork builds use identity `wood-video`, require managed updates, and must not be installed through Sparkle.
+- Install only with `scripts/install-validated-local-build.sh`, a validated release manifest, and a separately verified official rollback App.
+- Keep `footage-title-handoff-v1`, `normalized-beat-grid-v1`, and `numeric-keyframe-rows-v1` aligned with the consuming Skill before release.
+- Follow `docs/ForkMaintenance.md` for repository roles, release evidence, validation, and rollback.
+
 ## Agents
 
 - Do not preserve backward compatibility. Remove obsolete paths instead of adding compatibility layers, fallbacks, or migrations.
@@ -234,29 +242,11 @@ Rule: **any drop target that spans an area containing other drop targets must us
 
 ## Code reviews
 
-- Review for correctness before style. Trace the changed behavior through its callers, shared state, background work, persistence, undo, UI, and Agent surfaces.
-- Prioritize findings that can cause data loss, project corruption, crashes, hangs, races, security or privacy exposure, incorrect edits, broken undo, or misleading success. Then consider performance, maintainability, and polish.
-- Verify the change preserves the feature's invariants on success, failure, cancellation, no-op, retry, and teardown paths.
-- Look for main-actor work that can block: file access, media loading, synchronous framework calls, decoding, inference, export, indexing, large transforms, waits, and lock contention.
-- Do not accept `Task {}`, `async`, or synchronous `nonisolated` code as proof that work is off-main. Follow the executor path.
-- Look for concurrency mistakes: state read before an `await` and committed afterward without revalidation, unowned tasks, missing cancellation checks, unbounded fan-out, unbalanced gates, double-resumed continuations, callbacks on the wrong actor, and teardown racing active work.
-- Check whether separate actors still touch shared process-global or non-thread-safe framework state.
-- Review every filesystem mutation for staging, atomic replacement, same-destination serialization, cleanup, error propagation, package-save coordination, Save As, close, and termination behavior.
-- Look for duplicated domain logic. Preview, validation, commit, undo, UI, and Agent paths must not implement slightly different eligibility, timing, clamping, placement, linking, or mutation rules.
-- Check scaling against large projects and long timelines. Flag repeated filesystem metadata reads, nested scans, per-item observed mutations, eager hydration, repeated decoder setup, broad SwiftUI invalidation, unbounded caches, and excessive release logging.
-- Review caches for complete keys, capacity limits, invalidation, replacement races, lifecycle reset, stale-value selection, and behavior when the backing file or configuration changes.
-- Validate boundary arithmetic and conversions before use. Check zero, negative, maximum, overflow, non-finite, rounding, time-scale, index, and duration cases.
-- Review editor changes with linked clips, nested timelines, multicam groups, locked tracks, missing media, empty timelines, unusual track layouts, and current selection or focus changes.
-- Review UI interactions across mouse, keyboard modifiers, Escape, dismissal, disabled state, focus, app deactivation, sleep, and mouse-up after cancellation. Preview state must match committed state.
-- Review undo boundaries. Validation must happen before grouping; failed and unchanged operations must not add undo entries; one user intent must undo as one action without absorbing adjacent edits.
-- Review Agent tools from the user's requested outcome. Reject schemas that mirror internal APIs, require fragile low-level orchestration, use unstable positional identity, silently adjust requests, duplicate UI domain logic, or omit structured receipts and terminal failures.
-- Keep localized UI language separate from stable Agent and MCP contracts, serialized state, identifiers, and machine-readable errors.
-- Check AVFoundation work for asynchronous property loading, exact time math, cancellation, bounded readers or decoders, lifecycle invalidation, and preservation of source transforms, color, alpha, timing, and audio metadata.
-- Treat swallowed errors, recoverable-input assertions, `try?` at interaction boundaries, unchecked casts, `nonisolated(unsafe)`, and unchecked `Sendable` as review targets requiring proof.
-- Verify tests reproduce the defect or protect the invariant, cover the important negative or interleaving path, remain deterministic and parallel-safe, and avoid duplicative setup.
-- Verify stated build, test, runtime, and performance evidence matches what was actually run. Do not accept performance claims without comparable measurements.
-- Keep findings actionable and evidence-based. State the triggering scenario, violated invariant, user impact, and relevant code path. Distinguish correctness defects from optional improvements.
-- Review changed code and the directly affected system. Do not block a patch on unrelated pre-existing issues unless the change makes them reachable or more severe.
+- Use `.cursor/BUGBOT.md` as the canonical review checklist; do not duplicate its full checklist here.
+- Review correctness before style and trace the complete affected path, including lifecycle, persistence, undo, UI, Agent, and failure behavior.
+- Prioritize concrete regressions with user impact; keep findings narrow, actionable, and supported by a triggering scenario.
+- Verify that reported build, test, MCP, UI, and performance evidence matches what was actually run.
+- Do not block a change on unrelated pre-existing issues unless it makes them reachable or more severe.
 
 ## Verification
 
